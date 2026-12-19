@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HazeWatch AI — Prediksi Kebakaran Lahan Gambut Kalimantan</title>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-wrap">
+        <svg viewBox="0 0 32 32" class="logo" aria-hidden="true">
+          <defs>
+            <linearGradient id="flame" x1="0" y1="1" x2="0" y2="0">
+              <stop offset="0" stop-color="#ff2d55"/><stop offset=".55" stop-color="#ff7a1a"/><stop offset="1" stop-color="#ffd166"/>
+            </linearGradient>
+          </defs>
+          <path d="M16 2c2.2 5.4 7.6 7.6 7.6 15.2a7.6 7.6 0 0 1-15.2 0c0-3.3 1.6-5.4 3.3-7 .3 2.4 1.4 3.8 2.9 4.3C13.3 9.6 14.4 5.8 16 2z" fill="url(#flame)"/>
+          <path d="M16 15.5c1 2.4 3.3 3.5 3.3 6.4a3.3 3.3 0 0 1-6.6 0c0-1.9 1.1-3 2-3.8.2 1 .6 1.6 1.3 1.9-.2-1.7-.4-3 0-4.5z" fill="#fff3c4"/>
+        </svg>
+      </div>
+      <div>
+        <h1>HAZEWATCH<span>.AI</span></h1>
+        <p>Sistem peringatan dini kebakaran lahan gambut · Kalimantan</p>
+      </div>
+    </div>
+    <div class="clock">
+      <span class="rec"></span>
+      <span id="clock">--:--:--</span><small>WIB</small>
+    </div>
+    <div class="chips">
+      <span class="chip" id="chip-weather">Cuaca</span>
+      <span class="chip" id="chip-firms">FIRMS</span>
+      <span class="chip model" id="chip-model">Model</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="map-wrap">
+      <div id="map"></div>
+      <div class="vignette"></div>
+
+      <!-- HUD stats -->
+      <div class="hud">
+        <div class="stat">
+          <div class="stat-k">Titik panas · 48 jam</div>
+          <div class="stat-v hot" id="st-hot">—</div>
+        </div>
+        <div class="stat">
+          <div class="stat-k">Wilayah ≥ Tinggi</div>
+          <div class="stat-v" id="st-high">—</div>
+        </div>
+        <div class="stat">
+          <div class="stat-k">Indeks rata-rata</div>
+          <div class="stat-v" id="st-avg">—</div>
+        </div>
+        <div class="stat">
+          <div class="stat-k">Status tertinggi</div>
+          <div class="stat-v small" id="st-max">—</div>
+        </div>
+      </div>
+
+      <!-- Timeline -->
+      <div class="glass timeline">
+        <div class="tl-head">
+          <button id="play" class="play" title="Putar prakiraan 7 hari" aria-label="Putar">
+            <svg viewBox="0 0 24 24" class="i-play"><path d="M7 5v14l12-7z"/></svg>
+            <svg viewBox="0 0 24 24" class="i-pause"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+          </button>
+          <div>
+            <div class="tl-title">Prakiraan risiko</div>
+            <div class="tl-date" id="day-label">Hari ini</div>
+          </div>
+        </div>
+        <div class="days" id="days"></div>
+        <div class="toggles">
+          <label class="switch"><input type="checkbox" id="tg-grid" checked /><span></span>Peta panas risiko</label>
+          <label class="switch"><input type="checkbox" id="tg-hot" checked /><span></span>Titik panas NASA FIRMS</label>
+        </div>
+      </div>
+
+      <!-- Legend -->
+      <div class="glass legend">
+        <div class="legend-bar"></div>
+        <div class="legend-labels"><span>Rendah</span><span>Sedang</span><span>Tinggi</span><span>Siaga</span></div>
+        <div class="legend-hot"><i class="pulse-dot"></i> Titik panas aktif</div>
+      </div>
+
+      <div class="loading" id="loading"><span class="spinner"></span><span id="loading-text">Memuat data…</span></div>
+    </section>
+
+    <aside class="sidebar">
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="lokasi" role="tab">Lokasi</button>
+        <button class="tab" data-tab="ringkasan" role="tab">Ringkasan</button>
+        <button class="tab" data-tab="simulasi" role="tab">Simulasi</button>
+        <button class="tab" data-tab="model" role="tab">Model AI</button>
+        <span class="tab-ink" id="tab-ink"></span>
+      </nav>
+
+      <!-- LOKASI -->
+      <div class="tab-body active" id="tab-lokasi">
+        <div id="loc-empty" class="empty">
+          <div class="radar"><span></span><span></span><span></span></div>
+          <h2>Pilih lokasi</h2>
+          <p>Klik titik mana pun di peta untuk memindai risiko kebakaran hari ini dan 6 hari ke depan.</p>
+          <div class="quick">
+            <button data-lat="-2.21" data-lon="113.92">Palangka Raya</button>
+            <button data-lat="-2.75" data-lon="114.25">Pulang Pisau</button>
+            <button data-lat="-1.85" data-lon="110.0">Ketapang</button>
+            <button data-lat="-0.03" data-lon="109.34">Pontianak</button>
+            <button data-lat="-3.32" data-lon="114.59">Banjarmasin</button>
+            <button data-lat="-0.50" data-lon="117.15">Samarinda</button>
+          </div>
+        </div>
+
+        <div id="loc-result" hidden>
+          <div class="loc-head">
+            <div>
+              <div class="eyebrow">Koordinat</div>
+              <div class="mono" id="loc-coords"></div>
+              <div class="warn-inline" id="loc-warn"></div>
+            </div>
+            <button class="icon-btn" id="loc-refresh" title="Pindai ulang">↻</button>
+          </div>
+
+          <div class="gauge-card" id="gauge-card">
+            <div class="gauge" id="gauge"></div>
+            <div class="gauge-text">
+              <div class="eyebrow">Risiko hari ini</div>
+              <div class="risk-name" id="risk-name">—</div>
+              <div class="risk-conf" id="risk-conf"></div>
+            </div>
+          </div>
+
+          <h3>Probabilitas kelas</h3>
+          <div id="proba" class="bars"></div>
+
+          <h3>Prakiraan 7 hari</h3>
+          <div id="forecast" class="fc-chart"></div>
+
+          <h3>Kondisi terkini</h3>
+          <div id="feat" class="feat-grid"></div>
+
+          <div id="advice" class="advice"></div>
+          <p class="note">Prakiraan memakai cuaca Open-Meteo; jumlah titik panas untuk hari ke depan diasumsikan sama dengan hari ini.</p>
+        </div>
+      </div>
+
+      <!-- RINGKASAN -->
+      <div class="tab-body" id="tab-ringkasan">
+        <div class="eyebrow">Sebaran risiko wilayah</div>
+        <div class="sum-date mono" id="sum-date"></div>
+        <div class="donut-wrap">
+          <div id="donut"></div>
+          <div id="sum-cards" class="sum-list"></div>
+        </div>
+        <h3>Wilayah paling rawan</h3>
+        <ol id="top-list" class="top-list"></ol>
+        <h3>Satelit NASA FIRMS</h3>
+        <p id="hot-info" class="muted"></p>
+      </div>
+
+      <!-- SIMULASI -->
+      <div class="tab-body" id="tab-simulasi">
+        <p class="muted">Atur kondisi cuaca dan titik panas, lalu lihat bagaimana model Random Forest mengklasifikasikan risikonya secara langsung.</p>
+        <div class="presets">
+          <button type="button" data-preset="wet">🌧 Musim hujan</button>
+          <button type="button" data-preset="normal">☀ Kemarau</button>
+          <button type="button" data-preset="elnino">🔥 El Niño</button>
+        </div>
+        <div class="gauge-card" id="sim-card">
+          <div class="gauge" id="sim-gauge"></div>
+          <div class="gauge-text">
+            <div class="eyebrow">Hasil prediksi</div>
+            <div class="risk-name" id="sim-name">—</div>
+            <div class="risk-conf" id="sim-conf"></div>
+          </div>
+        </div>
+        <div id="sim-proba" class="bars"></div>
+        <form id="sim-form" class="sim"></form>
+      </div>
+
+      <!-- MODEL -->
+      <div class="tab-body" id="tab-model">
+        <div id="model-info"></div>
+      </div>
+    </aside>
+  </main>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

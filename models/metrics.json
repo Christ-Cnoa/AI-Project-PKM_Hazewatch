@@ -1,0 +1,105 @@
+{
+  "trained_at": "2026-12-19T11:34:57+00:00",
+  "dataset": "training_data_synthetic.csv",
+  "synthetic": true,
+  "rows_total": 20000,
+  "rows_used": 20000,
+  "train_size": 16000,
+  "test_size": 4000,
+  "split": "random",
+  "accuracy": 0.8988,
+  "f1_macro": 0.871,
+  "per_class": {
+    "Rendah": {
+      "precision": 0.983,
+      "recall": 0.9209,
+      "f1-score": 0.951,
+      "support": 2137.0
+    },
+    "Sedang": {
+      "precision": 0.7076,
+      "recall": 0.856,
+      "f1-score": 0.7748,
+      "support": 639.0
+    },
+    "Tinggi": {
+      "precision": 0.8119,
+      "recall": 0.8404,
+      "f1-score": 0.8259,
+      "support": 570.0
+    },
+    "Siaga Darurat": {
+      "precision": 0.9465,
+      "recall": 0.919,
+      "f1-score": 0.9325,
+      "support": 654.0
+    }
+  },
+  "confusion_matrix": [
+    [
+      1968,
+      169,
+      0,
+      0
+    ],
+    [
+      34,
+      547,
+      58,
+      0
+    ],
+    [
+      0,
+      57,
+      479,
+      34
+    ],
+    [
+      0,
+      0,
+      53,
+      601
+    ]
+  ],
+  "feature_importance": [
+    {
+      "feature": "hotspots_25km",
+      "importance": 0.3243
+    },
+    {
+      "feature": "precip_7d",
+      "importance": 0.1803
+    },
+    {
+      "feature": "rh_min",
+      "importance": 0.1431
+    },
+    {
+      "feature": "temp_max",
+      "importance": 0.1396
+    },
+    {
+      "feature": "dry_days",
+      "importance": 0.1262
+    },
+    {
+      "feature": "precip",
+      "importance": 0.0516
+    },
+    {
+      "feature": "wind_max",
+      "importance": 0.0348
+    }
+  ],
+  "model": "RandomForestClassifier(n_estimators=200, max_depth=14, min_samples_leaf=4, class_weight='balanced')",
+  "sklearn_version": "1.9.1",
+  "features": [
+    "temp_max",
+    "rh_min",
+    "precip",
+    "wind_max",
+    "precip_7d",
+    "dry_days",
+    "hotspots_25km"
+  ]
+}
