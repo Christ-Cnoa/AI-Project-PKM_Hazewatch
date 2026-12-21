@@ -4,6 +4,7 @@ Open data sources: Open-Meteo (daily weather) and NASA FIRMS (active-fire hotspo
 If an API cannot be reached (no internet, no FIRMS MAP_KEY, rate limit) the app keeps
 working in DEMO mode with simulated data, and every response says which mode was used.
 """
+import asyncio
 import csv
 import hashlib
 import io
@@ -33,6 +34,18 @@ FORECAST_DAYS = 7   # today + 6 days ahead
 DAILY_VARS = "temperature_2m_max,relative_humidity_2m_min,precipitation_sum,wind_speed_10m_max"
 
 _cache: dict[str, tuple[float, object]] = {}
+
+WEATHER_TTL = 3 * 3600       # daily forecasts change slowly
+RATE_LIMIT_COOLDOWN = 600    # after a 429, leave Open-Meteo alone for 10 minutes
+ERROR_COOLDOWN = 30          # after a timeout or other error, so queued requests do not all wait
+_weather_lock = asyncio.Lock()
+_blocked_until = 0.0
+
+
+class WeatherError(Exception):
+    def __init__(self, status: int, detail: str):
+        super().__init__(f"HTTP {status} {detail}")
+        self.status = status
 
 
 def _cached(key: str, ttl: int):
@@ -78,36 +91,68 @@ def _derive_daily_features(daily: dict) -> list[dict]:
     return rows
 
 
+def wib_today() -> str:
+    """Today's date in Asia/Jakarta (servers such as Render run on UTC)."""
+    return (datetime.now(timezone.utc) + timedelta(hours=7)).date().isoformat()
+
+
+def weather_query() -> dict:
+    """Open-Meteo query shared by the backend and the browser fallback in app.js."""
+    return {
+        "daily": DAILY_VARS,
+        "past_days": PAST_DAYS,
+        "forecast_days": FORECAST_DAYS,
+        "timezone": "Asia/Jakarta",
+        "wind_speed_unit": "kmh",
+    }
+
+
+def derive_client_weather(daily: list[dict]) -> list[list[dict]]:
+    """Weather fetched by a visitor's browser -> feature rows. Never stored in the shared cache."""
+    return [_derive_daily_features(d) for d in daily]
+
+
+async def _download_weather(points: list[tuple[float, float]]) -> list[list[dict]]:
+    results = []
+    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        for k in range(0, len(points), 100):  # Open-Meteo accepts many points per call
+            chunk = points[k:k + 100]
+            r = await client.get(OPEN_METEO_URL, params={
+                "latitude": ",".join(f"{p[0]:.3f}" for p in chunk),
+                "longitude": ",".join(f"{p[1]:.3f}" for p in chunk),
+                **weather_query(),
+            })
+            if r.status_code != 200:  # the body says which limit was hit (minute / hour / day)
+                raise WeatherError(r.status_code, r.text[:200])
+            data = r.json()
+            if isinstance(data, dict):
+                data = [data]
+            results.extend(_derive_daily_features(d["daily"]) for d in data)
+    return results
+
+
 async def fetch_weather(points: list[tuple[float, float]]) -> tuple[list[list[dict]], str]:
     """Returns (feature rows per point, mode) where mode is 'live' or 'demo'."""
+    global _blocked_until
     if not FORCE_DEMO:
-        key = "wx:" + hashlib.md5(repr(points).encode()).hexdigest()
-        hit = _cached(key, ttl=3600)
+        key = f"wx:{wib_today()}:" + hashlib.md5(repr(points).encode()).hexdigest()
+        hit = _cached(key, ttl=WEATHER_TTL)
         if hit is not None:
             return hit, "live"
-        try:
-            results = []
-            async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-                for k in range(0, len(points), 100):  # Open-Meteo accepts many points per call
-                    chunk = points[k:k + 100]
-                    params = {
-                        "latitude": ",".join(f"{p[0]:.3f}" for p in chunk),
-                        "longitude": ",".join(f"{p[1]:.3f}" for p in chunk),
-                        "daily": DAILY_VARS,
-                        "past_days": PAST_DAYS,
-                        "forecast_days": FORECAST_DAYS,
-                        "timezone": "Asia/Jakarta",
-                        "wind_speed_unit": "kmh",
-                    }
-                    r = await client.get(OPEN_METEO_URL, params=params)
-                    r.raise_for_status()
-                    data = r.json()
-                    if isinstance(data, dict):
-                        data = [data]
-                    results.extend(_derive_daily_features(d["daily"]) for d in data)
-            return _store(key, results), "live"
-        except Exception as exc:
-            log.warning("Open-Meteo unavailable (%s) - using demo weather", exc)
+        async with _weather_lock:  # parallel requests wait for one download instead of repeating it
+            hit = _cached(key, ttl=WEATHER_TTL)
+            if hit is not None:
+                return hit, "live"
+            if time.time() >= _blocked_until:
+                try:
+                    return _store(key, await _download_weather(points)), "live"
+                except Exception as exc:
+                    limited = isinstance(exc, WeatherError) and exc.status == 429
+                    _blocked_until = time.time() + (RATE_LIMIT_COOLDOWN if limited else ERROR_COOLDOWN)
+                    log.warning("Open-Meteo unavailable (%s: %s)", type(exc).__name__, exc)
+            stale = _cache.get(key)  # real data from earlier today beats simulated data
+            if stale:
+                return stale[1], "live"
     return [_demo_weather(lat, lon) for lat, lon in points], "demo"
 
 

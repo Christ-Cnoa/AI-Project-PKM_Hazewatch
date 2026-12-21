@@ -8,6 +8,7 @@ Then open http://127.0.0.1:8000
 import logging
 import os
 from pathlib import Path
+from typing import Annotated
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -59,6 +60,8 @@ async def status():
         "firms_key_configured": bool(sources.FIRMS_MAP_KEY),
         "demo_forced": sources.FORCE_DEMO,
         "grid_points": len(GRID),
+        "grid": GRID,
+        "weather_query": sources.weather_query(),
         "risk_levels": RISK_LEVELS,
         "features": {f: FEATURE_INFO[f] for f in FEATURES},
         "kalimantan_outline": [[lat, lon] for lon, lat in KALIMANTAN_POLYGON],
@@ -81,7 +84,10 @@ async def hotspots(days: int = Query(2, ge=1, le=5)):
 async def predict(lat: float = Query(..., ge=-90, le=90), lon: float = Query(..., ge=-180, le=180)):
     """Risk for one location: today plus 6-day forecast."""
     weather, wx_mode = await sources.fetch_weather([(lat, lon)])
-    days = weather[0]
+    return await _build_location(lat, lon, weather[0], wx_mode)
+
+
+async def _build_location(lat: float, lon: float, days: list[dict], wx_mode: str) -> dict:
     if not days:
         raise HTTPException(502, "Tidak ada data cuaca untuk lokasi ini.")
     hs, hs_mode = await sources.fetch_hotspots(2)
@@ -106,6 +112,10 @@ async def risk_grid(day: int = Query(0, ge=0, le=6)):
     """Risk for every grid point over Kalimantan (day 0 = today)."""
     weather, wx_mode = await sources.fetch_weather(GRID)
     hs, hs_mode = await sources.fetch_hotspots(2)
+    return _build_grid(day, weather, wx_mode, hs, hs_mode)
+
+
+def _build_grid(day: int, weather: list, wx_mode: str, hs: list, hs_mode: str) -> dict:
     pts, rows = [], []
     for (lat, lon), days in zip(GRID, weather):
         if len(days) <= day:
@@ -122,6 +132,51 @@ async def risk_grid(day: int = Query(0, ge=0, le=6)):
     return {"day": day, "date": cells[0]["date"] if cells else None, "cells": cells, "summary": summary,
             "hotspot_count": len(hs), "data_mode": {"weather": wx_mode, "hotspots": hs_mode},
             "updated": sources.now_iso()}
+
+
+# --- Browser fallback -------------------------------------------------------------
+# Open-Meteo limits requests per IP, and hosts like Render share IPs between many apps. When
+# the server is blocked, app.js downloads the weather itself and posts it here for prediction.
+N_DAYS = sources.PAST_DAYS + sources.FORECAST_DAYS
+
+
+def _series(lo: float, hi: float):
+    return Annotated[list[Annotated[float, Field(ge=lo, le=hi)] | None],
+                     Field(min_length=N_DAYS, max_length=N_DAYS)]
+
+
+class DailyWeather(BaseModel):
+    time: Annotated[list[Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]],
+                    Field(min_length=N_DAYS, max_length=N_DAYS)]
+    temperature_2m_max: _series(-20, 60)
+    relative_humidity_2m_min: _series(0, 100)
+    precipitation_sum: _series(0, 2000)
+    wind_speed_10m_max: _series(0, 400)
+
+
+class ClientGrid(BaseModel):
+    daily: list[DailyWeather] = Field(..., min_length=len(GRID), max_length=len(GRID))
+
+
+class ClientLocation(BaseModel):
+    lat: float = Field(..., ge=-90, le=90)
+    lon: float = Field(..., ge=-180, le=180)
+    daily: DailyWeather
+
+
+@app.post("/api/risk-grid/client")
+async def risk_grid_client(body: ClientGrid):
+    """All 7 days of the risk grid from weather the browser downloaded (order = status.grid)."""
+    weather = sources.derive_client_weather([d.model_dump() for d in body.daily])
+    hs, hs_mode = await sources.fetch_hotspots(2)
+    return {"days": [_build_grid(d, weather, "live", hs, hs_mode) for d in range(sources.FORECAST_DAYS)]}
+
+
+@app.post("/api/predict/client")
+async def predict_client(body: ClientLocation):
+    """Same as /api/predict, from weather the browser downloaded."""
+    days = sources.derive_client_weather([body.daily.model_dump()])[0]
+    return await _build_location(body.lat, body.lon, days, "live")
 
 
 class ManualInput(BaseModel):

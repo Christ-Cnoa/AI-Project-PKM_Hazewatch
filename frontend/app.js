@@ -173,8 +173,80 @@ function updateHud() {
 }
 
 async function loadGrid(day) {
-  if (!grids[day]) grids[day] = await api(`/api/risk-grid?day=${day}`);
+  if (!grids[day]) {
+    const g = await api(`/api/risk-grid?day=${day}`);
+    if (g.data_mode.weather === "demo" && (await loadGridsViaBrowser()))
+      return grids[day];
+    grids[day] = g;
+  }
   return grids[day];
+}
+
+/* ---- Browser fallback: when the server is rate-limited by Open-Meteo (shared hosting IP),
+   this visitor's browser downloads the weather and the server only runs the model. ---- */
+const WX_URL = "https://api.open-meteo.com/v1/forecast";
+const WX_TTL = 3 * 3600 * 1000;
+let STATUS = null;
+let browserGrids = null;
+
+async function browserWeather(points) {
+  const out = [];
+  for (let i = 0; i < points.length; i += 100) {
+    const part = points.slice(i, i + 100);
+    const q = new URLSearchParams({
+      latitude: part.map((p) => p[0].toFixed(3)).join(","),
+      longitude: part.map((p) => p[1].toFixed(3)).join(","),
+      ...STATUS.weather_query,
+    });
+    const r = await fetch(`${WX_URL}?${q}`);
+    if (!r.ok) throw new Error(`Open-Meteo ${r.status} ${await r.text()}`);
+    out.push(...[await r.json()].flat().map((d) => d.daily));
+  }
+  return out;
+}
+
+const postJSON = (path, body) =>
+  api(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+async function gridWeatherCached() {
+  const day = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10); // WIB date
+  const key = "hazewatch-wx";
+  try {
+    const c = JSON.parse(localStorage.getItem(key));
+    if (
+      c &&
+      c.day === day &&
+      Date.now() - c.t < WX_TTL &&
+      c.daily.length === STATUS.grid.length
+    )
+      return c.daily;
+  } catch (e) {}
+  const daily = await browserWeather(STATUS.grid);
+  try {
+    localStorage.setItem(key, JSON.stringify({ day, t: Date.now(), daily }));
+  } catch (e) {}
+  return daily;
+}
+
+function loadGridsViaBrowser() {
+  if (!STATUS || STATUS.demo_forced) return Promise.resolve(false);
+  // one shared attempt, so parallel day requests do not download the same weather 7 times
+  browserGrids ??= (async () => {
+    try {
+      const daily = await gridWeatherCached();
+      const res = await postJSON("/api/risk-grid/client", { daily });
+      res.days.forEach((g) => (grids[g.day] = g));
+      return true;
+    } catch (e) {
+      console.warn("Cuaca lewat browser gagal:", e);
+      return false;
+    }
+  })();
+  return browserGrids;
 }
 
 async function showDay(day) {
@@ -378,9 +450,17 @@ async function selectLocation(lat, lon, fly = false) {
   $("#risk-name").textContent = "Memindai…";
   $("#risk-conf").textContent = "Open-Meteo + NASA FIRMS";
   try {
-    const d = await api(
+    let d = await api(
       `/api/predict?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`,
     );
+    if (d.data_mode.weather === "demo" && STATUS && !STATUS.demo_forced) {
+      try {
+        const [daily] = await browserWeather([[lat, lon]]);
+        d = await postJSON("/api/predict/client", { lat, lon, daily });
+      } catch (e) {
+        console.warn("Cuaca lewat browser gagal:", e);
+      }
+    }
     renderLocation(d);
   } catch (e) {
     $("#risk-name").textContent = "Gagal";
@@ -703,6 +783,7 @@ $("#tg-hot").addEventListener("change", (e) =>
   buildDays();
   try {
     const st = await api("/api/status");
+    STATUS = st;
     FEATURES = st.features;
     const m = st.model;
     $("#chip-model").textContent =
