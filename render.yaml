@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: hazewatch-ai
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: GRID_STEP
+        value: "0.6"
+      - key: FIRMS_SOURCE
+        value: VIIRS_SNPP_NRT
+      - key: FIRMS_MAP_KEY
+        sync: false
