@@ -1,98 +1,98 @@
 {
-  "trained_at": "2026-12-19T11:34:57+00:00",
-  "dataset": "training_data_synthetic.csv",
-  "synthetic": true,
-  "rows_total": 20000,
-  "rows_used": 20000,
-  "train_size": 16000,
-  "test_size": 4000,
-  "split": "random",
-  "accuracy": 0.8988,
-  "f1_macro": 0.871,
+  "trained_at": "2026-12-21T11:25:09+00:00",
+  "dataset": "training_data_real.csv",
+  "synthetic": false,
+  "rows_total": 2666,
+  "rows_used": 2666,
+  "train_size": 2132,
+  "test_size": 534,
+  "split": "time",
+  "accuracy": 0.5206,
+  "f1_macro": 0.4317,
   "per_class": {
     "Rendah": {
-      "precision": 0.983,
-      "recall": 0.9209,
-      "f1-score": 0.951,
-      "support": 2137.0
+      "precision": 0.6727,
+      "recall": 0.6955,
+      "f1-score": 0.6839,
+      "support": 266.0
     },
     "Sedang": {
-      "precision": 0.7076,
-      "recall": 0.856,
-      "f1-score": 0.7748,
-      "support": 639.0
+      "precision": 0.2,
+      "recall": 0.2254,
+      "f1-score": 0.2119,
+      "support": 71.0
     },
     "Tinggi": {
-      "precision": 0.8119,
-      "recall": 0.8404,
-      "f1-score": 0.8259,
-      "support": 570.0
+      "precision": 0.3125,
+      "recall": 0.2941,
+      "f1-score": 0.303,
+      "support": 102.0
     },
     "Siaga Darurat": {
-      "precision": 0.9465,
-      "recall": 0.919,
-      "f1-score": 0.9325,
-      "support": 654.0
+      "precision": 0.5663,
+      "recall": 0.4947,
+      "f1-score": 0.5281,
+      "support": 95.0
     }
   },
   "confusion_matrix": [
     [
-      1968,
-      169,
-      0,
-      0
+      185,
+      39,
+      25,
+      17
     ],
     [
-      34,
-      547,
-      58,
-      0
+      31,
+      16,
+      14,
+      10
     ],
     [
-      0,
-      57,
-      479,
-      34
+      44,
+      19,
+      30,
+      9
     ],
     [
-      0,
-      0,
-      53,
-      601
+      15,
+      6,
+      27,
+      47
     ]
   ],
   "feature_importance": [
     {
       "feature": "hotspots_25km",
-      "importance": 0.3243
+      "importance": 0.2319
     },
     {
       "feature": "precip_7d",
-      "importance": 0.1803
-    },
-    {
-      "feature": "rh_min",
-      "importance": 0.1431
+      "importance": 0.1998
     },
     {
       "feature": "temp_max",
-      "importance": 0.1396
-    },
-    {
-      "feature": "dry_days",
-      "importance": 0.1262
+      "importance": 0.1497
     },
     {
       "feature": "precip",
-      "importance": 0.0516
+      "importance": 0.132
     },
     {
       "feature": "wind_max",
-      "importance": 0.0348
+      "importance": 0.1239
+    },
+    {
+      "feature": "rh_min",
+      "importance": 0.1133
+    },
+    {
+      "feature": "dry_days",
+      "importance": 0.0494
     }
   ],
   "model": "RandomForestClassifier(n_estimators=200, max_depth=14, min_samples_leaf=4, class_weight='balanced')",
-  "sklearn_version": "1.9.1",
+  "sklearn_version": "1.10.0",
   "features": [
     "temp_max",
     "rh_min",
